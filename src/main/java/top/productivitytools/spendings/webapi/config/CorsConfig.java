@@ -30,7 +30,18 @@ public class CorsConfig {
         config.setExposedHeaders(List.of("Content-Disposition"));
         config.setMaxAge(3600L);
 
+        // Liveness probes (/api/debug/hello|appName|date) may be called from any page, e.g. the status page
+        // https://service-status.productivitytools.top - read-only, no credentials, no data.
+        CorsConfiguration probes = new CorsConfiguration();
+        probes.setAllowedOriginPatterns(List.of("*"));
+        probes.setAllowedMethods(List.of("GET", "OPTIONS"));
+        probes.setAllowedHeaders(List.of("*"));
+        probes.setAllowCredentials(false);
+        probes.setMaxAge(3600L);
+
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        // registered first: the first matching pattern wins
+        source.registerCorsConfiguration("/api/debug/**", probes);
         source.registerCorsConfiguration("/api/**", config);
         source.registerCorsConfiguration("/**", config);
         return source;

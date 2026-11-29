@@ -56,8 +56,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/emails/process", "/api/spendings/fill-*", "/api/spendings/mark-duplicates", "/api/card-authorizations/link", "/api/dictionary/**", "/api/spendings/annotations/**").authenticated()
                         // Data ingestion from Google Apps Script – intentionally unauthenticated for now
                         .requestMatchers(HttpMethod.POST, "/api/**").permitAll()
-                        // Simple liveness probe
-                        .requestMatchers(HttpMethod.GET, "/api/debug/hello").permitAll()
+                        // Simple liveness probes (used by https://service-status.productivitytools.top)
+                        .requestMatchers(HttpMethod.GET, "/api/debug/hello", "/api/debug/appName", "/api/debug/date").permitAll()
                         // All reads require a Firebase ID token
                         .anyRequest().authenticated()
                 )
