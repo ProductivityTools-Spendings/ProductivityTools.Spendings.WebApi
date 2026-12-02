@@ -142,3 +142,29 @@ jobs:
         # enable, not just start: without it the service would not come back after a VM reboot
         sudo systemctl enable --now spendings-webapi
         sudo systemctl restart spendings-webapi
+
+    - name: Configure daily DB restore from GCS (local backup servers)
+      if: matrix.local-db == true
+      run: |
+        echo "Installing daily GCS -> local PostgreSQL restore script and systemd timer..."
+        sudo mkdir -p /opt/spendings-db-restore
+        sudo cp deployment/download-gcs-backup.py /opt/spendings-db-restore/download-gcs-backup.py
+        sudo cp deployment/restore-db-from-gcs.sh /opt/spendings-db-restore/restore-db-from-gcs.sh
+        sudo chmod 755 /opt/spendings-db-restore/download-gcs-backup.py /opt/spendings-db-restore/restore-db-from-gcs.sh
+
+        if [ ! -x /opt/spendings-db-restore/.venv/bin/python3 ]; then
+          if ! python3 -m venv --help >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y python3-venv
+          fi
+          sudo python3 -m venv /opt/spendings-db-restore/.venv
+        fi
+
+        if ! /opt/spendings-db-restore/.venv/bin/python3 -c "import google.cloud.storage" >/dev/null 2>&1; then
+          sudo /opt/spendings-db-restore/.venv/bin/pip install --no-cache-dir google-cloud-storage
+        fi
+
+        sudo cp deployment/spendings-db-restore.service /etc/systemd/system/spendings-db-restore.service
+        sudo cp deployment/spendings-db-restore.timer /etc/systemd/system/spendings-db-restore.timer
+        sudo systemctl daemon-reload
+        sudo systemctl enable --now spendings-db-restore.timer
+        systemctl list-timers --no-pager spendings-db-restore.timer || true
