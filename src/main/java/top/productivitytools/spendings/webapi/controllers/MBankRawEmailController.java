@@ -7,6 +7,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -16,8 +18,9 @@ import top.productivitytools.spendings.webapi.dto.MBankRawEmailResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
-/** Read-only view of {@code mbank_raw_emails}; the HTML body is only available as a download. */
+/** View, download and delete {@code mbank_raw_emails}; the HTML body is only available as a download. */
 @RestController
 @RequestMapping("/api/mbank-emails")
 @RequiredArgsConstructor
@@ -80,5 +83,39 @@ public class MBankRawEmailController {
         headers.setContentType(new MediaType(MediaType.TEXT_HTML, StandardCharsets.UTF_8));
         headers.setContentDisposition(ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build());
         return ResponseEntity.ok().headers(headers).body(body.rawHtml().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Deletes an mBank raw e-mail along with all rows derived from it (spendings and their details,
+     * account balances, card authorizations) so the same message can be fetched again from Gmail.
+     * Any statement operations matched to those spendings are reset to {@code UNRECONCILED}.
+     */
+    @DeleteMapping("/{id}")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> delete(@PathVariable long id) {
+        jdbcTemplate.update(
+                """
+                UPDATE mbank_statement_operations
+                SET reconciliation_status = 'UNRECONCILED',
+                    match_type = NULL,
+                    spending_id = NULL,
+                    reconciled_at = NULL
+                WHERE spending_id IN (SELECT id FROM spendings WHERE raw_email_id = ?)
+                """,
+                id
+        );
+        int deletedBalances = jdbcTemplate.update("DELETE FROM account_balances WHERE raw_email_id = ?", id);
+        int deletedAuthorizations = jdbcTemplate.update("DELETE FROM card_authorizations WHERE raw_email_id = ?", id);
+        int deletedSpendings = jdbcTemplate.update("DELETE FROM spendings WHERE raw_email_id = ?", id);
+        int deletedEmails = jdbcTemplate.update("DELETE FROM mbank_raw_emails WHERE id = ?", id);
+        if (deletedEmails == 0) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(Map.of(
+                "id", id,
+                "deletedSpendings", deletedSpendings,
+                "deletedBalances", deletedBalances,
+                "deletedAuthorizations", deletedAuthorizations
+        ));
     }
 }
